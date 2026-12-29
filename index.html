@@ -826,8 +826,9 @@
     // stock bajo
     // lo que está en el bordador o el taller cuenta como "en camino": solo queda en rojo lo que de verdad falta producir
     var EC = enCamino();
-    var bajo = S.filter(function (s) { return s.contado && s.actual < Math.max(1, s.minimo); }).map(function (s) {
-      var c = EC[s.codigo] || 0; return { s: s, camino: c, falta: Math.max(1, s.minimo) - s.actual - c }; });
+    // v26: también entra lo que, al ritmo de venta de las últimas semanas, se termina en menos de DIAS_ALERTA días
+    var bajo = S.filter(function (s) { var du = diasDura(s); return s.contado && (s.actual < Math.max(1, s.minimo) || (du !== null && du < DIAS_ALERTA)); }).map(function (s) {
+      var c = EC[s.codigo] || 0; return { s: s, camino: c, dura: diasDura(s), falta: aCortar(s, EC, diasCubrir()) }; });
     var aProd = bajo.filter(function (x) { return x.falta > 0; });
     var sinS = aProd.filter(function (x) { return x.s.actual <= 0; }).length, sinContar = S.filter(function (s) { return !s.contado; }).length;
     var porCol = {}, colOrd = [];
@@ -843,12 +844,13 @@
       porCol[c].slice().sort(function (a, b) { return (b.falta > 0) - (a.falta > 0) || a.s.prenda.localeCompare(b.s.prenda) || (a.s.actual - b.s.actual); }).forEach(function (x) {
         var s = x.s, nomP = s.prenda.split(' ').filter(function (w) { return w.toUpperCase() !== String(c).toUpperCase(); }).join(' ') || s.prenda;
         filasS.push('<tr data-stock="' + esc(s.codigo) + '"' + (x.falta > 0 ? '' : ' class="cub"') + '><td>' + esc(nomP) + '</td><td class="c">' + esc(s.talle) + '</td>' +
-          '<td class="r"><b class="' + (s.actual <= 0 && x.falta > 0 ? 'neg' : '') + '">' + s.actual + '</b></td><td class="r l2">' + s.minimo + '</td>' +
+          '<td class="r"><b class="' + (s.actual <= 0 && x.falta > 0 ? 'neg' : '') + '">' + s.actual + '</b></td><td class="r">' + (x.dura === null ? '<span class="l2">—</span>' : x.dura < 7 && x.falta > 0 ? '<b class="neg">' + x.dura + ' d</b>' : '<span class="l2">' + x.dura + ' d</span>') + '</td>' +
           '<td class="r">' + (x.camino ? '<span class="tag">' + x.camino + '</span>' : '') + '</td></tr>');
       });
     });
-    var cS = tbl([['Prenda'], ['Talle', 'c'], ['Hay', 'r'], ['Mín.', 'r'], ['Viene', 'r']], bajo.length ? filasS : [vacio(5, 'Nada por debajo del mínimo en lo contado.')]) +
-      (bajo.length ? '<div class="accnota">"Viene" = lo que está en el bordador o el taller. En gris: ya está cubierto con lo que viene.</div>' : '') +
+    var cS = tbl([['Prenda'], ['Talle', 'c'], ['Hay', 'r'], ['Dura', 'r'], ['Viene', 'r']], bajo.length ? filasS : [vacio(5, 'Nada por debajo del mínimo ni que se termine pronto.')]) +
+      (bajo.length ? '<div class="accnota">"Dura" = cuántos días alcanza lo que hay, al ritmo de venta de las últimas semanas. "Viene" = lo que está en el bordador o el taller. En gris: ya está cubierto con lo que viene.</div>' : '') +
+      (aProd.length ? '<div class="row tap accver" data-go-cortar><div class="grow"><b>Ver qué cortar y armar la orden de corte</b></div>' + CHEV + '</div>' : '') +
       (sinContar ? '<div class="accnota">Faltan contar ' + sinContar + ' artículos: esos no avisan. <a href="#" data-go-contar>Contar ahora</a></div>' : '') + verTodos('data-go-tab="stock"', 'Ver todo el stock');
     var colProd = colOrd.filter(function (c) { return cuenta(c, esSin) + cuenta(c, esBajo); });
     h += sec('stock', 'Stock bajo', aProd.length ? (sinS ? sinS + ' sin stock · ' : '') + aProd.length + ' a producir' : bajo.length ? 'Todo en camino' : 'Todo bien', cS, sinS,
@@ -2223,6 +2225,7 @@
     var piezas = ab.reduce(function (a, t) { return a + t.falta; }, 0);
     var h = top + '<div class="kpis" style="margin-top:8px">' + kpi('Piezas en proveedores', String(piezas), ab.length + ' trabajos en curso', true) + '</div>' +
       '<button class="bigbtn" id="tNuevo" style="margin-top:12px">+ Le llevé mercadería a un proveedor</button>' +
+      '<button class="bigbtn sec" id="tPrintAll" style="margin-top:10px">Imprimir control: lo que tiene cada proveedor</button>' +
       '<div style="margin:16px 0 0">' + seg('trSeg', [['curso', 'En curso · ' + ab.length], ['term', 'Terminados · ' + te.length]], terminados ? 'term' : 'curso') + '</div>';
     var lista = terminados ? te : ab, provs = unicos(lista.map(function (t) { return t.proveedor; }));
     if (!lista.length) h += '<div class="estado" style="padding:40px 10px">' + (terminados ? 'Todavía no hay trabajos terminados.' : 'No hay mercadería en proveedores.<br>Cuando le lleves algo a un taller o al bordador, anotalo acá.') + '</div>';
@@ -2236,6 +2239,7 @@
     onSeg('provSeg', function (v) { go({ provVista: v }); });
     onSeg('trSeg', function (v) { C.trabVista = v; render(false); });
     $('tNuevo').onclick = function () { nuevoTrabajo(); };
+    $('tPrintAll').onclick = function () { abrirSheet('<div class="shead"><button id="sCancel">Cerrar</button><b>PDF</b><span style="width:60px"></span></div>'); generarInforme('trab'); };
     bindTrabajos();
     if (!MEM.trab) traer('trab', 'panelTrabajos', [], function (L) { MEM.trab = L; if (C.tab === 'prov' && C.provVista === 'trab' && !document.querySelector('#sheet.on')) render(false); });
   }
@@ -2280,10 +2284,10 @@
     return out;
   }
   var ETAPAS_UI = ['Bordado', 'Confección', 'Estampado', 'Arreglo', 'Otro'];
-  function nuevoTrabajo(prov, pre) {
+  function nuevoTrabajo(prov, pre, iniciales) {
     var ini = MEM.ini || lsGet('ini') || (MEM.arranque && MEM.arranque.ini) || { proveedores: [], catalogo: [] };
     var cat = ini.catalogo || [], cols = unicos(cat.map(function (c) { return c[1]; }));
-    var st = { col: cols[0], pre: null, carrito: [], manual: !cat.length };
+    var st = { col: cols[0], pre: null, carrito: (iniciales || []).map(function (x) { return { codigo: x.codigo, colegio: x.colegio, prenda: x.prenda, talle: x.talle, cant: x.cant }; }), manual: !cat.length };
     var provs = ini.proveedores.filter(function (p) { return !p.aporte; }).map(function (p) { return p.nombre; });
     prov = prov || provs[0] || '';
     abrirSheet('<div class="shead"><button id="sCancel">Cancelar</button><b>Le llevé mercadería</b><button class="ok" id="sOk">Guardar</button></div><div class="sbody">' +
@@ -2375,6 +2379,7 @@
         '<div class="gfoot" id="rCtaTot"></div>' +
         '<button class="bigbtn" id="rOk" style="margin-top:16px">Confirmar</button>';
     }
+    h += '<button class="bigbtn sec" id="tPrint" style="margin-top:16px">Imprimir orden para ' + esc(t.proveedor) + ' (PDF)</button>';
     h += ghead('') + '<button class="rowbtn" id="wEditT" style="border-radius:10px;background:var(--card);border:0">Corregir datos ' + '<svg viewBox="0 0 13 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m1.5 1.5 5 5 5-5"/></svg></button><div id="wEdit" hidden>' +
       '<div class="group" style="margin-top:10px"><div class="frow"><label>Proveedor</label><select id="wProv">' + provOpciones(t.proveedor) + '</select></div>' +
       '<div class="frow"><label>Etapa</label><select id="wEt2">' + opts(ETAPAS_UI, t.etapa) + '</select></div>' +
@@ -2386,6 +2391,7 @@
       (hist.length ? ghead('Historial') + '<div class="group">' + hist.map(function (x) { return '<div class="row"><div class="grow l2" style="font-size:15px">' + esc(x) + '</div></div>'; }).join('') + '</div>' : '') +
       '<button class="bigbtn danger" id="wBorrar" style="margin-top:16px">Borrar este trabajo</button></div></div>';
     abrirSheet(h);
+    $('tPrint').onclick = function () { generarInforme('orden', t); };
     traer('precios', 'panelPrecios', [], function (p) { MEM.precios = p; });
     $('wEditT').onclick = function () { $('wEdit').hidden = !$('wEdit').hidden; };
     var aplicar = function (cambio) { var L = listaTrab().map(function (x) { return x.id === t.id ? cambio(JSON.parse(JSON.stringify(x))) : x; }).filter(Boolean); fijarTrab(L); };
@@ -2526,7 +2532,7 @@
 
   /* ================= STOCK ================= */
   function vStock() {
-    var top = '<h1>Stock</h1><div style="margin:8px 0 2px">' + seg('segStock', [['ver', 'Ver'], ['contar', 'Contar'], ['ingreso', 'Ingreso']], C.stockModo) + '</div>';
+    var top = '<h1>Stock</h1><div style="margin:8px 0 2px">' + seg('segStock', [['ver', 'Ver'], ['contar', 'Contar'], ['ingreso', 'Ingreso'], ['cortar', 'Cortar']], C.stockModo) + '</div>';
     pintar('stock', top + cargando()); onSeg('segStock', function (v) { go({ stockModo: v }); });
     traer('stock', 'panelStock', [], function (S) {
       if (C.tab !== 'stock') return;
@@ -2556,6 +2562,8 @@
         barraGuardar('Guardar conteo', function (cambios) {
           fondo('panelGuardarConteo', [cambios], function () { localConteo(cambios); }, PF.stock);
         });
+      } else if (C.stockModo === 'cortar') {
+        vCortar(S, cols, h);
       } else {
         var prendas = unicos(S.filter(function (s) { return s.colegio === C.colSel; }).map(function (s) { return s.prenda; }));
         if (!C.ingPre || prendas.indexOf(C.ingPre) < 0) C.ingPre = prendas[0];
@@ -3433,17 +3441,17 @@
       .then(function () { return cargarLib('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js'); });
   }
   var INFORMES = [['dia', 'Ventas del día'], ['mes', 'Resumen del mes'], ['anio', 'Resumen del año'], ['ret', 'Retiros de Norma y Maxi'], ['deuda', 'Deuda con proveedores (resumen)'], ['cta', 'Cuenta corriente de un proveedor'], ['ctas', 'Todas las cuentas corrientes'], ['trab', 'Mercadería en proveedores'], ['venc', 'Vencimientos: cheques y cuotas'],
-    ['costcol', 'Costos por colegio'], ['costprenda', 'Costo de una prenda'], ['insumos', 'Insumos y precios de proveedores'], ['stockfil', 'Stock por colegio o prenda'], ['stock', 'Stock completo'], ['stockbajo', 'Stock bajo y sin stock'], ['pedidos', 'Pedidos abiertos'], ['pend', 'Pendientes']];
+    ['costcol', 'Costos por colegio'], ['costprenda', 'Costo de una prenda'], ['insumos', 'Insumos y precios de proveedores'], ['cortar', 'Orden de corte'], ['stockfil', 'Stock por colegio o prenda'], ['stock', 'Stock completo'], ['stockbajo', 'Stock bajo y sin stock'], ['pedidos', 'Pedidos abiertos'], ['pend', 'Pendientes']];
   $('btnPdf').onclick = function () {
     var sug = { hoy: 'dia', resumen: C.modo, prov: C.provVista === 'trab' ? 'trab' : C.provVista === 'venc' ? 'venc' : 'deuda', cta: 'cta', stock: 'stock', listas: C.listaModo === 'ped' ? 'pedidos' : 'pend' }[C.tab];
     var lista = INFORMES;
     var diaTxt = nombreDia(C.dia || hoyISO()), mesTxt = cap(MESES[C.mes === null ? new Date().getMonth() : C.mes]) + ' 2026';
     abrirSheet('<div class="shead"><button id="sCancel">Cerrar</button><b>Compartir en PDF</b><span style="width:60px"></span></div><div class="sbody">' +
       ghead('Elegí el informe') + '<div class="group">' + lista.map(function (x) {
-        var sub = { dia: diaTxt, mes: mesTxt, ret: mesTxt + ' y el año completo', cta: C.cta || 'Elegís el proveedor', ctas: 'Una página por proveedor', stockfil: 'Para llevar al taller: elegís colegio y prenda' }[x[0]] || '';
+        var sub = { dia: diaTxt, mes: mesTxt, ret: mesTxt + ' y el año completo', cta: C.cta || 'Elegís el proveedor', ctas: 'Una página por proveedor', stockfil: 'Para llevar al taller: elegís colegio y prenda', cortar: 'Qué cortar según lo que se vende', trab: 'Para controlar lo que llevás y traés' }[x[0]] || '';
         return '<div class="row tap" data-inf="' + x[0] + '"><div class="grow"><div>' + x[1] + (x[0] === sug ? ' <span class="tag">Esta pantalla</span>' : '') + '</div>' + (sub ? '<div class="l2">' + esc(sub) + '</div>' : '') + '</div>' + CHEV + '</div>';
       }).join('') + '</div><div class="gfoot">Se guarda en tu Drive (carpeta "Panel del local - PDFs") para mandarlo por WhatsApp o mail.</div></div>');
-    each('#sheet [data-inf]', function (el) { el.onclick = function () { var t = el.getAttribute('data-inf'); if (t === 'cta') elegirProveedorPdf(); else if (t === 'costcol') elegirColegioPdf(); else if (t === 'costprenda') elegirPrendaPdf(); else if (t === 'stockfil') elegirStockPdf(); else generarInforme(t); }; });
+    each('#sheet [data-inf]', function (el) { el.onclick = function () { var t = el.getAttribute('data-inf'); if (t === 'cta') elegirProveedorPdf(); else if (t === 'costcol') elegirColegioPdf(); else if (t === 'costprenda') elegirPrendaPdf(); else if (t === 'stockfil') elegirStockPdf(); else if (t === 'cortar') { cerrarSheet(); go({ tab: 'stock', stockModo: 'cortar' }); } else generarInforme(t); }; });
   };
   // v24: tipo de prenda = nombre sin el colegio del final (CHOMBA GM -> CHOMBA; CAMPERA GRIS ADULTO GLEW -> CAMPERA GRIS)
   var SUF_COL = ['GM', 'MS', 'GLEW', 'IRVP', 'JS', 'ISMS', 'GRIS'];
@@ -3455,6 +3463,76 @@
   }
   function stockFiltrado(S, f) {
     return S.filter(function (s) { return (f.col === 'Todos' || s.colegio === f.col) && (f.tipo === 'Todas' || tipoPrenda(s.prenda) === f.tipo); });
+  }
+
+  /* ================= v26: RITMO DE VENTA Y ORDEN DE CORTE ================= */
+  var DIAS_ALERTA = 14; // avisa lo que se termina antes de estos días
+  function diasCubrir() { return Number(C.cubrir || lsGet('cubrir') || 30); }
+  // ventas por día: la más alta entre la última semana y las últimas 4 (en temporada las ventas suben)
+  function ritmoDia(s) { return Math.max((s.v7 || 0) / 7, (s.v28 || 0) / 28); }
+  function porSemana(s) { var r = ritmoDia(s); return r > 0 ? Math.round(r * 7 * 10) / 10 : 0; }
+  function diasDura(s) { var r = ritmoDia(s); return r > 0 && s.contado ? Math.floor(Math.max(0, s.actual) / r) : null; }
+  // lo que conviene cortar: lo que se vende en "dias" días + el mínimo, menos lo que hay y lo que viene del taller
+  function aCortar(s, EC, dias) {
+    if (!s.contado) return 0;
+    var obj = Math.ceil(ritmoDia(s) * dias) + Math.max(1, s.minimo);
+    return Math.max(0, obj - s.actual - (EC[s.codigo] || 0));
+  }
+  function vCortar(S, cols, top) {
+    var EC = enCamino(), dias = diasCubrir(), col = C.cortCol || 'Todos', todos = !!C.cortTodos;
+    if (col !== 'Todos' && cols.indexOf(col) < 0) col = 'Todos';
+    var CORTE = C.corte || (C.corte = {}); // cantidades cambiadas a mano: código -> n
+    var lista = S.filter(function (s) { return s.contado && (col === 'Todos' || s.colegio === col); });
+    if (!todos) lista = lista.filter(function (s) { return aCortar(s, EC, dias) > 0 || CORTE[s.codigo] > 0; });
+    var cant = function (s) { return CORTE[s.codigo] != null ? CORTE[s.codigo] : aCortar(s, EC, dias); };
+    var conRitmo = S.some(function (s) { return s.v28 > 0; });
+    var g = {}, ord = [];
+    lista.forEach(function (s) { var k = s.colegio + '|' + s.prenda; if (!g[k]) { g[k] = []; ord.push(k); } g[k].push(s); });
+    var h = top + '<div class="sub" style="margin-top:10px">' + (conRitmo ? 'Lo que conviene cortar para cubrir ' + dias + ' días de venta (al ritmo de las últimas semanas) más el mínimo, descontando lo que ya está en el bordador o el taller.'
+        : 'Todavía no hay ventas de las últimas semanas para calcular el ritmo: por ahora se calcula solo con el mínimo.') + '</div>' +
+      ghead('¿Para cuántos días de venta?') + chipsC('cDias', [['15', '15 días'], ['30', '30 días'], ['45', '45 días'], ['60', '60 días']], String(dias)) +
+      ghead('Colegio') + chipsC('cCol', ['Todos'].concat(cols), col) +
+      '<label class="switchrow"><span>Mostrar todos los talles</span><input type="checkbox" id="cTodos"' + (todos ? ' checked' : '') + '><i></i></label>' +
+      '<div class="kpis" id="cTot" style="margin-top:12px"></div>' +
+      (ord.length ? ord.map(function (k) {
+        var it = g[k], p0 = it[0];
+        return '<div class="group" style="margin-top:12px"><div class="phead">' + esc(p0.prenda) + (col === 'Todos' && p0.prenda.indexOf(p0.colegio) < 0 ? ' · ' + esc(p0.colegio) : '') + '</div><div class="talles in">' + it.map(function (s) {
+          var n = cant(s), ps = porSemana(s), ec = EC[s.codigo] || 0;
+          return '<label class="talle edit"><div class="t">' + esc(s.talle) + '</div><input type="number" inputmode="numeric" min="0" data-cc="' + esc(s.codigo) + '" value="' + (n || '') + '" placeholder="0">' +
+            '<div class="t2">hay ' + s.actual + (ec ? ' · viene ' + ec : '') + '</div><div class="t2">' + (ps ? ps + ' por sem.' : 'sin ventas') + '</div></label>';
+        }).join('') + '</div></div>';
+      }).join('') : '<div class="estado" style="padding:30px 10px">' + (todos ? 'No hay talles contados de este colegio.' : 'No hace falta cortar nada para cubrir ' + dias + ' días.') + '</div>') +
+      '<button class="bigbtn" id="cPdf" style="margin-top:16px">Imprimir orden de corte (PDF)</button>' +
+      '<button class="bigbtn sec" id="cLlevar" style="margin-top:10px">Anotar que lo llevé a un proveedor</button>' +
+      '<div class="gfoot">Podés cambiar las cantidades antes de imprimir. "Por sem." = lo que se vende por semana (el más alto entre la última semana y el promedio de las últimas 4). La orden trae una columna en blanco para tildar lo que se cortó.</div>' + pie();
+    if (!pintar('stock', h)) return;
+    bindStockComun();
+    each('#cDias button', function (b) { b.onclick = function () { C.cubrir = b.getAttribute('data-v'); lsSet('cubrir', C.cubrir); C.corte = {}; render(false); }; });
+    each('#cCol button', function (b) { b.onclick = function () { C.cortCol = b.getAttribute('data-v'); render(false); }; });
+    $('cTodos').onchange = function () { C.cortTodos = this.checked; render(false); };
+    var elegidos = function () { return lista.map(function (s) { return { s: s, n: cant(s) }; }).filter(function (x) { return x.n > 0; }); };
+    var tot = function () { var e = elegidos(), n = e.reduce(function (a, x) { return a + x.n; }, 0);
+      $('cTot').innerHTML = kpi('A cortar', String(n), e.length + (e.length === 1 ? ' talle' : ' talles')) + kpi('Cubre', dias + ' días', 'de venta'); };
+    each('#main input[data-cc]', function (i) { i.oninput = function () { CORTE[i.getAttribute('data-cc')] = Math.max(0, Math.round(Number(i.value) || 0)); tot(); }; });
+    tot();
+    var paraEnviar = function () { return elegidos().map(function (x) { return { codigo: x.s.codigo, colegio: x.s.colegio, prenda: x.s.prenda, talle: x.s.talle, cant: x.n, hay: x.s.actual, viene: EC[x.s.codigo] || 0, sem: porSemana(x.s) }; }); };
+    $('cPdf').onclick = function () {
+      var e = paraEnviar(); if (!e.length) return toast('No hay nada para cortar', true);
+      abrirSheet('<div class="shead"><button id="sCancel">Cerrar</button><b>Orden de corte</b><span style="width:60px"></span></div>');
+      generarInforme('cortar', { dias: dias, col: col, items: e });
+    };
+    $('cLlevar').onclick = function () {
+      var e = paraEnviar(); if (!e.length) return toast('Poné la cantidad en algún talle', true);
+      C.corte = {}; nuevoTrabajo(null, null, e);
+    };
+  }
+  // firmas al pie de las órdenes impresas
+  function firmasPdf(doc, y, M, W, textos) {
+    if (y > doc.internal.pageSize.getHeight() - 40) { doc.addPage(); y = 24; }
+    y += 14; var w = (W - 2 * M - 10 * (textos.length - 1)) / textos.length;
+    doc.setDrawColor(120); doc.setLineWidth(0.3); doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(90);
+    textos.forEach(function (t, i) { var x = M + i * (w + 10); doc.line(x, y, x + w, y); doc.text(txt(t), x, y + 5); });
+    return y + 12;
   }
   function faltaS(s, EC) { return s.contado ? Math.max(0, Math.max(1, s.minimo) - s.actual - (EC[s.codigo] || 0)) : 0; }
   function elegirStockPdf() {
@@ -3532,6 +3610,7 @@
     if (tipo === 'pedidos') return traer('enc', 'panelEncargues', [], cb);
     if (tipo === 'pend') return traer('tar', 'panelTareas', [], cb);
     if (tipo === 'trab') return traer('trab', 'panelTrabajos', [], cb);
+    if (tipo === 'cortar' || tipo === 'orden') return cb(extra);
     if (tipo === 'venc') return traer('fin', 'panelFinanzas', [], function (F) { fijarFin(F); cb(F); });
     if (tipo === 'costcol' || tipo === 'costprenda' || tipo === 'insumos') return traer('costos', 'panelCostos', [], function (Co) { cb({ co: Co, extra: extra }); });
   }
@@ -3742,14 +3821,44 @@
         tabla(p2.length === 2 ? cap(MESES[Number(p2[1]) - 1]) + ' ' + p2[0] : 'Sin fecha', ['Vence', 'Qué', 'A quién', 'Estado', 'Monto'], porMes[k].map(function (x) { return [fechaCorta(x.vence), x.titulo.replace(' · ', ' '), x.a, x.dias < 0 ? 'VENCIDO' : cuandoTxt(x.dias), P(x.monto)]; }),
           ['', 'Total del mes', '', '', P(sm(porMes[k]))], [4]); });
       if (!VL.length) tabla('', ['Detalle'], [['No hay cheques ni cuotas pendientes']]);
+    } else if (tipo === 'cortar') {
+      nombre = 'Orden de corte ' + (d.col === 'Todos' ? '' : d.col + ' ') + hoyISO();
+      head('Orden de corte', (d.col === 'Todos' ? 'Todos los colegios' : d.col) + ' · para cubrir ' + d.dias + ' días de venta · ' + al().toLowerCase());
+      kpis([['Prendas a cortar', String(d.items.reduce(function (a, x) { return a + x.cant; }, 0))], ['Talles', String(d.items.length)], ['Cubre', d.dias + ' días']]);
+      var gC = {}, oC = [];
+      d.items.forEach(function (x) { var k = x.colegio + '|' + x.prenda; if (!gC[k]) { gC[k] = []; oC.push(k); } gC[k].push(x); });
+      oC.forEach(function (k) { var it = gC[k], p0 = it[0];
+        tabla(p0.prenda + (p0.prenda.indexOf(p0.colegio) < 0 ? ' · ' + p0.colegio : ''), ['Talle', 'Hay', 'Viene del taller', 'Vende por sem.', 'Cortar', 'Cortado'],
+          it.map(function (x) { return [x.talle, x.hay, x.viene || '', x.sem || '', x.cant, '']; }),
+          ['Total', '', '', '', it.reduce(function (a, x) { return a + x.cant; }, 0), ''], [1, 2, 3, 4]); });
+      y = firmasPdf(doc, y, M, W, ['Cortó', 'Fecha', 'Llevado a']);
+    } else if (tipo === 'orden') {
+      var tO = d, itO = (tO.items || []);
+      nombre = 'Orden ' + tO.proveedor + ' ' + (tO.iso || hoyISO());
+      head('Orden de trabajo: ' + tO.proveedor, tO.etapa + ' · llevado el ' + tO.fecha + (abiertoT(tO) ? '' : ' · terminado'));
+      kpis([['Llevé', String(tO.enviado)], ['Volvió', String(tO.recibido)], ['Falta', String(tO.falta)]]);
+      if (itO.length) {
+        var gO = {}, oO = [];
+        itO.forEach(function (x) { var k = x.prenda + (x.colegio && x.prenda.indexOf(x.colegio) < 0 ? ' · ' + x.colegio : ''); if (!gO[k]) { gO[k] = []; oO.push(k); } gO[k].push(x); });
+        oO.forEach(function (k) { var it = gO[k], s = function (f) { return it.reduce(function (a, x) { return a + f(x); }, 0); };
+          tabla(k, ['Talle', 'Llevé', 'Volvió', 'Falta', 'Recibido hoy'], it.map(function (x) { return [x.talle, x.env, x.rec || '', Math.max(0, x.env - x.rec), '']; }),
+            ['Total', s(function (x) { return x.env; }), s(function (x) { return x.rec; }) || '', s(function (x) { return Math.max(0, x.env - x.rec); }), ''], [1, 2, 3]); });
+      } else tabla('Detalle', ['Qué', 'Llevé', 'Volvió', 'Falta', 'Recibido hoy'], [[tO.detalle, tO.enviado, tO.recibido || '', tO.falta, '']], null, [1, 2, 3]);
+      y = firmasPdf(doc, y, M, W, ['Entregó (local)', 'Recibió (' + tO.proveedor + ')', 'Fecha']);
     } else if (tipo === 'trab') {
       nombre = 'Mercaderia en proveedores ' + hoyISO(); head('Mercadería en proveedores', al());
       var abT = d.filter(abiertoT), tp = abT.reduce(function (s, t) { return s + t.falta; }, 0);
       kpis([['Piezas afuera', String(tp)], ['Trabajos en curso', String(abT.length)]]);
       unicos(abT.map(function (t) { return t.proveedor; })).forEach(function (p) {
         var del = abT.filter(function (t) { return t.proveedor === p; });
-        tabla(p, ['Fecha', 'Días', 'Etapa', 'Detalle', 'Llevé', 'Volvió', 'Falta'], del.map(function (t) { return [t.fecha, (t.dias || 0) + (t.dias >= DIAS_DEMORA ? ' (demorado)' : ''), t.etapa, t.detalle, t.enviado, t.recibido, t.falta]; }),
-          ['', '', '', 'Total', del.reduce(function (s, t) { return s + t.enviado; }, 0), del.reduce(function (s, t) { return s + t.recibido; }, 0), del.reduce(function (s, t) { return s + t.falta; }, 0)], [4, 5, 6]);
+        var filasT = [];
+        del.forEach(function (t) {
+          var base = [t.fecha, (t.dias || 0) + (t.dias >= DIAS_DEMORA ? ' (demorado)' : ''), t.etapa], pend = (t.items || []).filter(function (x) { return x.env - x.rec > 0; });
+          if (pend.length) pend.forEach(function (x, i) { filasT.push((i ? ['', '', ''] : base).concat([x.prenda + ' - talle ' + x.talle, x.env, x.rec || '', x.env - x.rec, ''])); });
+          else filasT.push(base.concat([t.detalle, t.enviado, t.recibido || '', t.falta, '']));
+        });
+        tabla(p, ['Fecha', 'Días', 'Etapa', 'Prenda', 'Llevé', 'Volvió', 'Falta', 'Control'], filasT,
+          ['', '', '', 'Total', del.reduce(function (s, t) { return s + t.enviado; }, 0), del.reduce(function (s, t) { return s + t.recibido; }, 0), del.reduce(function (s, t) { return s + t.falta; }, 0), ''], [4, 5, 6]);
       });
       if (!abT.length) tabla('', ['Detalle'], [['No hay mercadería en proveedores']]);
     } else {
@@ -3777,6 +3886,8 @@
     var t = $('accTodo'); if (t) t.textContent = Object.keys(C.hoyAb).some(function (x) { return C.hoyAb[x]; }) ? 'Cerrar todo' : 'Abrir todo';
   }
   $('main').addEventListener('click', function (e) {
+    var gc = e.target.closest ? e.target.closest('[data-go-cortar]') : null;
+    if (gc) { e.preventDefault(); go({ tab: 'stock', stockModo: 'cortar' }); return; }
     var hd = e.target.closest ? e.target.closest('.acch') : null;
     if (hd) { e.preventDefault(); toggleAcc(hd); return; }
     if (e.target.id === 'accTodo') {
