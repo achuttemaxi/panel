@@ -1947,7 +1947,7 @@
         (VP.length ? '<div class="gfoot">Total pendiente: <b>' + plata(VP.reduce(function (a, x) { return a + x.monto; }, 0)) + '</b>. Tocá el círculo cuando lo pagás y se descuenta de la cuenta. <a href="#" id="cPlan">Crédito en cuotas</a></div>'
           : '<div class="gfoot"><a href="#" id="cPlan">+ Crédito en cuotas</a></div>');
       var TR = listaTrab().filter(function (t) { return t.proveedor === d.nombre; });
-      if (!ap) h += ghead('Mercadería que tiene ahora', '<button id="cLleve">+ Le llevé</button>') + htmlTrabajos(TR.filter(abiertoT), true) +
+      if (!ap) h += ghead('Mercadería que tiene ahora', '<button id="cLleve">+ Nueva orden</button>') + htmlTrabajos(TR.filter(abiertoT), true) +
         (TR.filter(function (t) { return !abiertoT(t); }).length ? '<div class="gfoot">' + TR.filter(function (t) { return !abiertoT(t); }).length + ' trabajos terminados (en Proveedores → Mercadería).</div>' : '');
       h += ghead('Proveedor') + '<div class="group"><div class="row tap" id="cRen"><div class="grow">Cambiar nombre</div>' + CHEV + '</div>' +
         '<div class="row tap" id="cDel"><div class="grow neg">Eliminar proveedor</div></div></div>';
@@ -2224,7 +2224,7 @@
     var ab = T.filter(abiertoT), te = T.filter(function (t) { return !abiertoT(t); });
     var piezas = ab.reduce(function (a, t) { return a + t.falta; }, 0);
     var h = top + '<div class="kpis" style="margin-top:8px">' + kpi('Piezas en proveedores', String(piezas), ab.length + ' trabajos en curso', true) + '</div>' +
-      '<button class="bigbtn" id="tNuevo" style="margin-top:12px">+ Le llevé mercadería a un proveedor</button>' +
+      '<button class="bigbtn" id="tNuevo" style="margin-top:12px">+ Nueva orden de producción</button>' +
       '<button class="bigbtn sec" id="tPrintAll" style="margin-top:10px">Imprimir control: lo que tiene cada proveedor</button>' +
       '<div style="margin:16px 0 0">' + seg('trSeg', [['curso', 'En curso · ' + ab.length], ['term', 'Terminados · ' + te.length]], terminados ? 'term' : 'curso') + '</div>';
     var lista = terminados ? te : ab, provs = unicos(lista.map(function (t) { return t.proveedor; }));
@@ -2248,7 +2248,7 @@
     return '<div class="encwrap" style="margin-top:0"><table class="enct trab"><thead><tr><th class="f">Fecha</th><th>Detalle</th><th class="n">Llevé</th><th class="n">Volvió</th><th class="n">Falta</th></tr></thead><tbody>' +
       lista.map(function (t) {
         return '<tr data-trab="' + esc(t.id) + '"' + (abiertoT(t) ? '' : ' class="cerr"') + '><td class="f">' + esc((t.fecha || '').slice(0, 5)) + (t.dias !== null && abiertoT(t) ? '<div class="sb' + (t.dias >= DIAS_DEMORA ? ' neg' : '') + '">' + (t.dias >= DIAS_DEMORA ? '<b>' + t.dias + ' d</b>' : t.dias + ' d') + '</div>' : '') + '</td>' +
-          '<td class="d"><div class="dt">' + esc(t.items && t.items.length ? resumenCarrito(t.items.map(function (x) { return { prenda: x.prenda, colegio: x.colegio, talle: x.talle, cant: abiertoT(t) ? Math.max(0, x.env - x.rec) : x.env }; }).filter(function (x) { return x.cant > 0; })).join(' · ') || t.detalle : t.detalle) + '</div><div class="sb">' + esc(t.etapa) + (t.origen ? ' · viene del bordado' : '') + '</div></td>' +
+          '<td class="d"><div class="dt">' + esc(t.items && t.items.length ? resumenCarrito(t.items.map(function (x) { return { prenda: x.prenda, colegio: x.colegio, talle: x.talle, cant: abiertoT(t) ? Math.max(0, x.env - x.rec) : x.env }; }).filter(function (x) { return x.cant > 0; })).join(' · ') || t.detalle : t.detalle) + '</div><div class="sb">' + (t.numero ? 'N° ' + t.numero + ' · ' : '') + esc(t.etapa) + (t.origen ? ' · viene del bordado' : '') + '</div></td>' +
           '<td class="n">' + t.enviado + '</td><td class="n">' + t.recibido + '</td><td class="n"><b>' + (abiertoT(t) ? t.falta : '✓') + '</b></td></tr>';
       }).join('') + '</tbody></table></div>';
   }
@@ -2290,17 +2290,26 @@
     var st = { col: cols[0], pre: null, carrito: (iniciales || []).map(function (x) { return { codigo: x.codigo, colegio: x.colegio, prenda: x.prenda, talle: x.talle, cant: x.cant }; }), manual: !cat.length };
     var provs = ini.proveedores.filter(function (p) { return !p.aporte; }).map(function (p) { return p.nombre; });
     prov = prov || provs[0] || '';
-    abrirSheet('<div class="shead"><button id="sCancel">Cancelar</button><b>Le llevé mercadería</b><button class="ok" id="sOk">Guardar</button></div><div class="sbody">' +
+    var PD = MEM.provDatos || lsGet('provDatos') || {};
+    var datosP = function (p) { return PD[p] || {}; };
+    abrirSheet('<div class="shead"><button id="sCancel">Cancelar</button><b>Orden de producción</b><button class="ok" id="sOk">Guardar</button></div><div class="sbody">' +
       '<div class="group"><div class="frow"><label>Proveedor</label><select id="wProv">' + provOpciones(prov) + '</select></div>' +
+      '<div class="frow"><label>Teléfono</label><input type="tel" id="wTel" placeholder="Opcional" value="' + esc(datosP(prov).tel || '') + '"></div>' +
+      '<div class="frow"><label>Dirección</label><input type="text" id="wDir" placeholder="Opcional" value="' + esc(datosP(prov).dir || '') + '"></div>' +
       '<div class="frow"><label>Fecha</label><input type="date" id="wFecha" value="' + hoyISO() + '"></div></div>' +
       ghead('¿Para qué?') + '<div class="catgrid" id="wEt">' + ETAPAS_UI.map(function (e) { return '<button data-v="' + e + '">' + e + '</button>'; }).join('') + '</div>' +
-      ghead('¿Qué le llevaste?') + seg('wModo', [['cat', 'Elegir prendas'], ['man', 'Escribir a mano']], st.manual ? 'man' : 'cat') +
+      ghead('Prendas de la orden') + seg('wModo', [['cat', 'Elegir prendas'], ['man', 'Escribir a mano']], st.manual ? 'man' : 'cat') +
       '<div id="wCat"></div><div id="wMan" hidden><div class="group" style="margin-top:12px"><div class="frow ta"><textarea id="wDet" rows="2" placeholder="Ej: escudos sueltos"></textarea></div>' +
       '<div class="frow"><label>Cantidad</label><input class="big" type="number" id="wCant" inputmode="numeric" min="1" placeholder="0"></div></div></div>' +
-      '<div class="gfoot" id="wTot"></div></div>');
+      '<div class="gfoot" id="wTot"></div>' +
+      ghead('Para la orden (opcional)') + '<div class="group"><div class="frow"><label>Precio por unidad</label><input type="number" id="wPrecio" inputmode="decimal" placeholder="$0"></div>' +
+      '<div class="frow"><label>Entregar para el</label><input type="date" id="wEntrega"></div>' +
+      '<div class="frow ta"><textarea id="wNotas" rows="2" placeholder="Notas para el proveedor (ej: bordado en el pecho izquierdo)"></textarea></div></div>' +
+      '<div class="gfoot">Al guardar queda en Mercadería en proveedores para el seguimiento, y podés imprimir la orden. Cuando vuelva, se anota en su cuenta con este precio.</div></div>');
+    traer('provDatos', 'panelProvDatos', [], function (m) { PD = m || {}; MEM.provDatos = PD; var p = $('wProv'); if (p && !$('wTel').value && !$('wDir').value) { $('wTel').value = datosP(p.value).tel || ''; $('wDir').value = datosP(p.value).dir || ''; } });
     var marcarEt = function (e) { each('#wEt button', function (b) { b.className = b.getAttribute('data-v') === e ? 'on' : ''; }); };
     marcarEt(etapaDe(prov));
-    $('wProv').onchange = function () { marcarEt(etapaDe(this.value)); };
+    $('wProv').onchange = function () { marcarEt(etapaDe(this.value)); $('wTel').value = datosP(this.value).tel || ''; $('wDir').value = datosP(this.value).dir || ''; };
     each('#wEt button', function (b) { b.onclick = function () { marcarEt(b.getAttribute('data-v')); }; });
     var leerTalles = function () {
       var out = []; each('#wCat input[data-cod]', function (i) { var n = Number(i.value); if (n > 0) out.push({ codigo: i.getAttribute('data-cod'), colegio: st.col, prenda: st.pre, talle: i.getAttribute('data-t'), cant: n }); });
@@ -2334,17 +2343,39 @@
     if (cat.length) pintarCat();
     modo(st.manual ? 'man' : 'cat');
     $('sOk').onclick = function () {
-      var d = { proveedor: $('wProv').value, etapa: segVal('wEt'), fecha: $('wFecha').value };
+      var d = { proveedor: $('wProv').value, etapa: segVal('wEt'), fecha: $('wFecha').value,
+        provTel: $('wTel').value, provDir: $('wDir').value, precio: Number($('wPrecio').value) || '', entrega: $('wEntrega').value, notas: $('wNotas').value };
       if (st.manual) { d.detalle = $('wDet').value; d.enviado = $('wCant').value; if (!d.detalle.trim()) return toast('Escribí qué le llevaste', true); if (!(Number(d.enviado) > 0)) return toast('Poné la cantidad', true); }
       else { d.items = st.carrito.concat(leerTalles()); if (!d.items.length) return toast('Poné la cantidad en algún talle', true); }
       var items = (d.items || []).map(function (x) { return { codigo: x.codigo, colegio: x.colegio, prenda: x.prenda, talle: x.talle, env: x.cant, rec: 0 }; });
       var cant = items.length ? items.reduce(function (s, x) { return s + x.env; }, 0) : Number(d.enviado);
       var p = d.fecha.split('-'), L = listaTrab().slice();
-      L.unshift({ id: 'tmp' + Date.now(), fecha: p[2] + '/' + p[1] + '/' + p[0].slice(2), iso: d.fecha, dias: 0, proveedor: d.proveedor, etapa: d.etapa,
-        detalle: d.detalle || resumenCarrito(d.items).join(' · '), enviado: cant, recibido: 0, falta: cant, estado: 'En proceso', historial: '', items: items });
-      fijarTrab(L); cerrarSheet(); render(false); toast('Anotado: ' + cant + ' en ' + d.proveedor);
-      srv('panelGuardarTrabajo', [d], function () { recargarTrab(); }, null, recargarTrab);
+      var ent = d.entrega ? d.entrega.split('-') : null;
+      var nuevo = { id: 'tmp' + Date.now(), fecha: p[2] + '/' + p[1] + '/' + p[0].slice(2), iso: d.fecha, dias: 0, proveedor: d.proveedor, etapa: d.etapa,
+        detalle: d.detalle || resumenCarrito(d.items).join(' · '), enviado: cant, recibido: 0, falta: cant, estado: 'En proceso', historial: '', items: items,
+        numero: '', precio: d.precio, entrega: ent ? ent[2] + '/' + ent[1] + '/' + ent[0].slice(2) : '', notas: d.notas };
+      L.unshift(nuevo);
+      PD[d.proveedor] = { tel: d.provTel, dir: d.provDir }; MEM.provDatos = PD; lsSet('provDatos', PD);
+      fijarTrab(L); render(false);
+      // queda abierta la confirmación para imprimir la orden (el número llega del servidor en un segundo)
+      abrirSheet('<div class="shead"><button id="sCancel">Listo</button><b>Orden guardada</b><span style="width:60px"></span></div><div class="sbody">' +
+        '<div class="estado" style="padding:18px 10px 8px"><b style="font-size:20px">' + cant + ' piezas para ' + esc(d.proveedor) + '</b><div class="l2" id="oNum" style="margin-top:6px">Guardando…</div></div>' +
+        '<button class="bigbtn" id="oPrint" style="margin-top:10px" disabled>Imprimir orden de producción (PDF)</button>' +
+        '<div class="gfoot">Queda en Proveedores → Mercadería. Desde ahí la podés volver a imprimir y anotar cuando vuelva.</div></div>');
+      srv('panelGuardarTrabajo', [d], function (id) {
+        google.script.run.withSuccessHandler(function (L2) {
+          fijarTrab(L2);
+          var t = L2.filter(function (x) { return x.id === id; })[0] || nuevo;
+          if ($('oNum')) $('oNum').textContent = t.numero ? 'Orden N° ' + t.numero : 'Guardada';
+          var b = $('oPrint'); if (b) { b.disabled = false; b.onclick = function () { imprimirOrden(t); }; }
+          if (!document.querySelector('#sheet.on')) render(false);
+        }).withFailureHandler(function () { recargarTrab(); }).panelTrabajos();
+      }, null, function () { recargarTrab(); if ($('oNum')) $('oNum').textContent = 'No se pudo guardar. Probá de nuevo.'; });
     };
+  }
+  function imprimirOrden(t) {
+    var pd = (MEM.provDatos || lsGet('provDatos') || {})[t.proveedor] || {};
+    generarInforme('orden', Object.assign({}, t, { tel: pd.tel || '', dir: pd.dir || '' }));
   }
   function grupoItem(x) { return x.prenda + (x.colegio && x.prenda.indexOf(x.colegio) < 0 ? ' ' + x.colegio : ''); }
   function resumenCarrito(items) {
@@ -2359,7 +2390,8 @@
     var esBordado = t.etapa === 'Bordado', conCod = items.some(function (x) { return x.codigo; });
     var precios = MEM.precios || lsGet('precios') || {};
     var h = '<div class="shead"><button id="sCancel">Cerrar</button><b class="ell" style="max-width:55vw">' + esc(t.proveedor) + '</b><span style="width:60px"></span></div><div class="sbody">' +
-      '<div class="sub" style="margin:0 4px 10px">' + esc(t.etapa) + ' · llevado el ' + esc(t.fecha) + (t.dias !== null && abierto ? ' (hace ' + t.dias + ' días)' : '') + '</div>' +
+      '<div class="sub" style="margin:0 4px 10px">' + (t.numero ? '<b>Orden N° ' + t.numero + '</b> · ' : '') + esc(t.etapa) + ' · llevado el ' + esc(t.fecha) + (t.dias !== null && abierto ? ' (hace ' + t.dias + ' días)' : '') +
+        (t.entrega ? ' · entregar para el ' + esc(t.entrega) : '') + (t.precio ? ' · ' + plata(t.precio) + ' por unidad' : '') + (t.notas ? '<br>' + esc(t.notas) : '') + '</div>' +
       '<div class="kpis">' + kpi('Llevé', String(t.enviado)) + kpi('Volvió', String(t.recibido)) + kpi('Falta', String(t.falta), abierto ? '' : 'Terminado', true) + '</div>';
     if (items.length) h += ghead('Prendas') + '<div class="encwrap" style="margin-top:0"><table class="enct trab"><thead><tr><th>Prenda · talle</th><th class="n">Llevé</th><th class="n">Volvió</th><th class="n">Falta</th></tr></thead><tbody>' +
       items.map(function (x) { return '<tr><td class="d"><div class="dt">' + esc(x.prenda) + ' · <b>' + esc(x.talle) + '</b></div></td><td class="n">' + x.env + '</td><td class="n">' + x.rec + '</td><td class="n"><b>' + Math.max(0, x.env - x.rec) + '</b></td></tr>'; }).join('') +
@@ -2373,13 +2405,13 @@
         '<div id="rRep" hidden></div>';
       else if (conCod) h += '<label class="switchrow"><span>Sumar al stock del local</span><input type="checkbox" id="rStock" checked><i></i></label>';
       // cuenta corriente
-      var pu = precios[t.proveedor + '|' + t.etapa] || '';
+      var pu = t.precio || precios[t.proveedor + '|' + t.etapa] || '';
       h += ghead('¿Lo anoto en la cuenta de ' + esc(t.proveedor) + '?') + seg('rCtaModo', [['no', 'No'], ['conf', 'Sin precio'], ['unidad', 'Por unidad'], ['total', 'Total']], pu ? 'unidad' : 'conf') +
         '<div id="rCtaW"' + (pu ? '' : ' hidden') + '><div class="group" style="margin-top:10px"><div class="frow"><label id="rCtaL">Por unidad</label><input class="big" type="number" id="rCtaV" inputmode="decimal" placeholder="$0" value="' + pu + '"></div></div></div>' +
         '<div class="gfoot" id="rCtaTot"></div>' +
         '<button class="bigbtn" id="rOk" style="margin-top:16px">Confirmar</button>';
     }
-    h += '<button class="bigbtn sec" id="tPrint" style="margin-top:16px">Imprimir orden para ' + esc(t.proveedor) + ' (PDF)</button>';
+    h += '<button class="bigbtn sec" id="tPrint" style="margin-top:16px">Imprimir orden de producción (PDF)</button>';
     h += ghead('') + '<button class="rowbtn" id="wEditT" style="border-radius:10px;background:var(--card);border:0">Corregir datos ' + '<svg viewBox="0 0 13 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m1.5 1.5 5 5 5-5"/></svg></button><div id="wEdit" hidden>' +
       '<div class="group" style="margin-top:10px"><div class="frow"><label>Proveedor</label><select id="wProv">' + provOpciones(t.proveedor) + '</select></div>' +
       '<div class="frow"><label>Etapa</label><select id="wEt2">' + opts(ETAPAS_UI, t.etapa) + '</select></div>' +
@@ -2391,7 +2423,7 @@
       (hist.length ? ghead('Historial') + '<div class="group">' + hist.map(function (x) { return '<div class="row"><div class="grow l2" style="font-size:15px">' + esc(x) + '</div></div>'; }).join('') + '</div>' : '') +
       '<button class="bigbtn danger" id="wBorrar" style="margin-top:16px">Borrar este trabajo</button></div></div>';
     abrirSheet(h);
-    $('tPrint').onclick = function () { generarInforme('orden', t); };
+    $('tPrint').onclick = function () { imprimirOrden(t); };
     traer('precios', 'panelPrecios', [], function (p) { MEM.precios = p; });
     $('wEditT').onclick = function () { $('wEdit').hidden = !$('wEdit').hidden; };
     var aplicar = function (cambio) { var L = listaTrab().map(function (x) { return x.id === t.id ? cambio(JSON.parse(JSON.stringify(x))) : x; }).filter(Boolean); fijarTrab(L); };
@@ -3503,7 +3535,7 @@
         }).join('') + '</div></div>';
       }).join('') : '<div class="estado" style="padding:30px 10px">' + (todos ? 'No hay talles contados de este colegio.' : 'No hace falta cortar nada para cubrir ' + dias + ' días.') + '</div>') +
       '<button class="bigbtn" id="cPdf" style="margin-top:16px">Imprimir orden de corte (PDF)</button>' +
-      '<button class="bigbtn sec" id="cLlevar" style="margin-top:10px">Anotar que lo llevé a un proveedor</button>' +
+      '<button class="bigbtn sec" id="cLlevar" style="margin-top:10px">Hacer orden de producción con esto</button>' +
       '<div class="gfoot">Podés cambiar las cantidades antes de imprimir. "Por sem." = lo que se vende por semana (el más alto entre la última semana y el promedio de las últimas 4). La orden trae una columna en blanco para tildar lo que se cortó.</div>' + pie();
     if (!pintar('stock', h)) return;
     bindStockComun();
@@ -3833,17 +3865,25 @@
           ['Total', '', '', '', it.reduce(function (a, x) { return a + x.cant; }, 0), ''], [1, 2, 3, 4]); });
       y = firmasPdf(doc, y, M, W, ['Cortó', 'Fecha', 'Llevado a']);
     } else if (tipo === 'orden') {
-      var tO = d, itO = (tO.items || []);
-      nombre = 'Orden ' + tO.proveedor + ' ' + (tO.iso || hoyISO());
-      head('Orden de trabajo: ' + tO.proveedor, tO.etapa + ' · llevado el ' + tO.fecha + (abiertoT(tO) ? '' : ' · terminado'));
-      kpis([['Llevé', String(tO.enviado)], ['Volvió', String(tO.recibido)], ['Falta', String(tO.falta)]]);
+      var tO = d, itO = (tO.items || []).slice(), num = tO.numero ? ('0000' + tO.numero).slice(-4) : '';
+      nombre = 'Orden de produccion ' + (num ? num + ' ' : '') + tO.proveedor;
+      head('Orden de producción' + (num ? ' N° ' + num : ''), tO.etapa + ' · ' + tO.fecha);
+      var datosO = [['Teléfono', tO.tel || ''], ['Dirección', tO.dir || ''], ['Trabajo', tO.etapa], ['Fecha', tO.fecha]];
+      if (tO.entrega) datosO.push(['Entregar para el', tO.entrega]);
+      if (tO.precio) datosO.push(['Precio acordado', plata(tO.precio) + ' por unidad']);
+      tabla('', ['Proveedor', tO.proveedor], datosO, null, []);
+      var totO = itO.length ? itO.reduce(function (s, x) { return s + x.env; }, 0) : tO.enviado;
+      var kO = [['Piezas', String(totO)]];
+      if (tO.precio) kO.push(['Total estimado', plata(tO.precio * totO)]);
+      if (tO.recibido) kO.push(['Ya volvieron', String(tO.recibido)]);
+      kpis(kO);
       if (itO.length) {
-        var gO = {}, oO = [];
-        itO.forEach(function (x) { var k = x.prenda + (x.colegio && x.prenda.indexOf(x.colegio) < 0 ? ' · ' + x.colegio : ''); if (!gO[k]) { gO[k] = []; oO.push(k); } gO[k].push(x); });
-        oO.forEach(function (k) { var it = gO[k], s = function (f) { return it.reduce(function (a, x) { return a + f(x); }, 0); };
-          tabla(k, ['Talle', 'Llevé', 'Volvió', 'Falta', 'Recibido hoy'], it.map(function (x) { return [x.talle, x.env, x.rec || '', Math.max(0, x.env - x.rec), '']; }),
-            ['Total', s(function (x) { return x.env; }), s(function (x) { return x.rec; }) || '', s(function (x) { return Math.max(0, x.env - x.rec); }), ''], [1, 2, 3]); });
-      } else tabla('Detalle', ['Qué', 'Llevé', 'Volvió', 'Falta', 'Recibido hoy'], [[tO.detalle, tO.enviado, tO.recibido || '', tO.falta, '']], null, [1, 2, 3]);
+        itO.sort(function (a, b) { return (a.colegio + a.prenda).localeCompare(b.colegio + b.prenda) || 0; });
+        tabla('Detalle', ['Colegio', 'Prenda', 'Talle', 'Cantidad', 'Volvió', 'Recibido'],
+          itO.map(function (x) { return [x.colegio, x.prenda, x.talle, x.env, x.rec || '', '']; }),
+          ['Total', '', '', totO, tO.recibido || '', ''], [3, 4]);
+      } else tabla('Detalle', ['Qué', 'Cantidad', 'Volvió', 'Recibido'], [[tO.detalle, tO.enviado, tO.recibido || '', '']], null, [1, 2]);
+      if (tO.notas) tabla('', ['Notas'], [[tO.notas]], null, []);
       y = firmasPdf(doc, y, M, W, ['Entregó (local)', 'Recibió (' + tO.proveedor + ')', 'Fecha']);
     } else if (tipo === 'trab') {
       nombre = 'Mercaderia en proveedores ' + hoyISO(); head('Mercadería en proveedores', al());
