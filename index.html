@@ -3472,10 +3472,11 @@
     return (window.jspdf ? Promise.resolve() : cargarLib('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'))
       .then(function () { return cargarLib('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js'); });
   }
-  var INFORMES = [['dia', 'Ventas del día'], ['mes', 'Resumen del mes'], ['anio', 'Resumen del año'], ['ret', 'Retiros de Norma y Maxi'], ['deuda', 'Deuda con proveedores (resumen)'], ['cta', 'Cuenta corriente de un proveedor'], ['ctas', 'Todas las cuentas corrientes'], ['trab', 'Mercadería en proveedores'], ['venc', 'Vencimientos: cheques y cuotas'],
-    ['costcol', 'Costos por colegio'], ['costprenda', 'Costo de una prenda'], ['insumos', 'Insumos y precios de proveedores'], ['cortar', 'Orden de corte'], ['stockfil', 'Stock por colegio o prenda'], ['stock', 'Stock completo'], ['stockbajo', 'Stock bajo y sin stock'], ['pedidos', 'Pedidos abiertos'], ['pend', 'Pendientes']];
+  // v27: menú de PDF achicado a los que se usan (los retiros van dentro del resumen del mes y del año)
+  var INFORMES = [['dia', 'Ventas del día'], ['mes', 'Resumen del mes'], ['anio', 'Resumen del año'], ['cta', 'Cuenta corriente de un proveedor'], ['trab', 'Mercadería en proveedores'], ['venc', 'Vencimientos: cheques y cuotas'],
+    ['costprenda', 'Costo de una prenda'], ['stockfil', 'Stock por colegio o prenda'], ['stockbajo', 'Stock bajo y sin stock'], ['pedidos', 'Pedidos abiertos'], ['pend', 'Pendientes']];
   $('btnPdf').onclick = function () {
-    var sug = { hoy: 'dia', resumen: C.modo, prov: C.provVista === 'trab' ? 'trab' : C.provVista === 'venc' ? 'venc' : 'deuda', cta: 'cta', stock: 'stock', listas: C.listaModo === 'ped' ? 'pedidos' : 'pend' }[C.tab];
+    var sug = { hoy: 'dia', resumen: C.modo === 'ret' ? 'mes' : C.modo, prov: C.provVista === 'trab' ? 'trab' : C.provVista === 'venc' ? 'venc' : 'cta', cta: 'cta', stock: 'stockfil', listas: C.listaModo === 'ped' ? 'pedidos' : 'pend' }[C.tab];
     var lista = INFORMES;
     var diaTxt = nombreDia(C.dia || hoyISO()), mesTxt = cap(MESES[C.mes === null ? new Date().getMonth() : C.mes]) + ' 2026';
     abrirSheet('<div class="shead"><button id="sCancel">Cerrar</button><b>Compartir en PDF</b><span style="width:60px"></span></div><div class="sbody">' +
@@ -3716,6 +3717,10 @@
       tabla('', ['Mes', 'Ventas'].concat(cols).concat(['Facturado', 'Gastos', 'Pagos prov.', 'Egresos', 'Resultado', 'Ret. Norma', 'Ret. Maxi']),
         d.meses.map(function (m, j) { return [cap(MESES[j]), P(m.venta)].concat((m.colegios || []).map(P)).concat([P(m.facturado), P(m.gastos), P(m.pagosProv), P(m.egresos), P(m.resultado), P(m.retiroNorma), P(m.retiroMaxi)]); }),
         ['Total', P(d.venta)].concat(d.colegios.map(function (c) { return P(c.venta); })).concat([P(d.facturado), P(d.gastos), P(d.pagosProv), P(d.egresos), P(d.resultado), P(d.retiroNorma), P(d.retiroMaxi)]), idx);
+      // v27: retiros de Norma y Maxi mes por mes, comparados con lo que dejó el negocio
+      tabla('Retiros de Norma y Maxi', ['Mes', 'Norma', 'Maxi', 'Total retirado', 'Resultado del mes', 'Queda'],
+        d.meses.map(function (x, j) { var r = x.retiroNorma + x.retiroMaxi; return [cap(MESES[j]), P(x.retiroNorma), P(x.retiroMaxi), P(r), P(x.resultado), P(x.resultado - r)]; }),
+        ['Total', P(d.retiroNorma), P(d.retiroMaxi), P(d.retiroNorma + d.retiroMaxi), P(d.resultado), P(d.resultado - d.retiroNorma - d.retiroMaxi)], [1, 2, 3, 4, 5]);
     } else if (tipo === 'costcol' || tipo === 'costprenda' || tipo === 'insumos') {
       var Co = d.co, I = {}; Co.insumos.forEach(function (x) { I[x.id] = x; });
       var PU = function (n) { return n > 0 && n < 100 ? '$' + nf(n, 2) : P(n); };
